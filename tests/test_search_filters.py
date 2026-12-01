@@ -65,6 +65,36 @@ class SearchFilterTests(unittest.TestCase):
         result = self.run_search(records, tipo_origem="artigo_periodico")
         self.assertEqual([r["titulo"] for r in result], ["Journal"])
 
+    def test_year_filter_accepts_string_years(self):
+        records = [
+            {"titulo": "Old", "autores": [], "ano": "2015"},
+            {"titulo": "Inside", "autores": [], "ano": "2022-05-01"},
+            {"titulo": "New", "autores": [], "ano": "2026"},
+            {"titulo": "No year", "autores": [], "ano": None},
+        ]
+        result = self.run_search(records, ano_min="2020", ano_max="2026")
+        self.assertEqual([r["titulo"] for r in result], ["Inside", "New"])
+
+    def test_year_filter_accepts_mixed_year_types(self):
+        records = [
+            {"titulo": "Int", "autores": [], "ano": 2021},
+            {"titulo": "Str", "autores": [], "ano": "2023"},
+            {"titulo": "Empty", "autores": [], "ano": ""},
+        ]
+        result = self.run_search(records, ano_min="2020")
+        self.assertEqual([r["titulo"] for r in result], ["Int", "Str"])
+
+    def test_year_sorting_accepts_string_years(self):
+        records = [
+            {"titulo": "B", "autores": [], "ano": "2021"},
+            {"titulo": "A", "autores": [], "ano": 2019},
+            {"titulo": "C", "autores": [], "ano": None},
+        ]
+        result = self.run_search(records, ordenacao="ano_novo")
+        self.assertEqual([r["titulo"] for r in result], ["B", "A", "C"])
+        result = self.run_search(records, ordenacao="ano_velho")
+        self.assertEqual([r["titulo"] for r in result], ["A", "B", "C"])
+
 
 if __name__ == "__main__":
     unittest.main()

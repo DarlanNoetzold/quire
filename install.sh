@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Quire 1.24 — single-command installer and launcher.
+# Quire 1.25 — single-command installer and launcher.
 #
 # Local use (inside the repository):   ./install.sh
-# Remote use (downloads the release):  QUIRE_VERSION=v1.24 ./install.sh
+# Remote use (downloads the release):  QUIRE_VERSION=v1.25 ./install.sh
 #
 # Variables:
 #   QUIRE_DIR      install directory             (default: ~/quire)
-#   QUIRE_VERSION  tag to download               (default: v1.24)
+#   QUIRE_VERSION  tag to download               (default: v1.25)
 #   QUIRE_PORT     HTTP port                     (default: 8000)
 #   QUIRE_HOST     listen address                (default: 0.0.0.0)
 #   QUIRE_NO_START 1 = install without starting  (default: 0)
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO="DarlanNoetzold/quire"
-VERSION="${QUIRE_VERSION:-v1.24}"
+VERSION="${QUIRE_VERSION:-v1.25}"
 TARGET="${QUIRE_DIR:-$HOME/quire}"
 PORT="${QUIRE_PORT:-8000}"
 HOST="${QUIRE_HOST:-0.0.0.0}"

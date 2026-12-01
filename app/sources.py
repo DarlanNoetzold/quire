@@ -924,11 +924,20 @@ def destaques_diarios(limite=10):
         return []
 
 
+def _ano_int(valor):
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        return int(str(valor).strip()[:4])
+    except (TypeError, ValueError):
+        return None
+
+
 def _ordenar_resultados(resultados, ordenacao):
     if ordenacao == "ano_novo":
-        return sorted(resultados, key=lambda r: (r.get("ano") is None, -(r.get("ano") or 0)))
+        return sorted(resultados, key=lambda r: (_ano_int(r.get("ano")) is None, -(_ano_int(r.get("ano")) or 0)))
     if ordenacao == "ano_velho":
-        return sorted(resultados, key=lambda r: (r.get("ano") is None, r.get("ano") or 0))
+        return sorted(resultados, key=lambda r: (_ano_int(r.get("ano")) is None, _ano_int(r.get("ano")) or 0))
     if ordenacao == "citacoes":
         return sorted(resultados, key=lambda r: -(r.get("citacoes") or 0))
     if ordenacao == "titulo_az":
@@ -994,10 +1003,12 @@ def buscar_tudo(query, tipo_origem=None, ano_min=None, ano_max=None, fontes=None
         resultados = [r for r in resultados if r.get("tipo_origem") == tipo_origem]
     if ano_min or ano_max:
         antes = len(resultados)
+        minimo = _ano_int(ano_min)
+        maximo = _ano_int(ano_max)
         resultados = [
             r for r in resultados
-            if (not ano_min or (r.get("ano") or 0) >= int(ano_min))
-            and (not ano_max or (r.get("ano") or 0) <= int(ano_max))
+            if (minimo is None or (_ano_int(r.get("ano")) or 0) >= minimo)
+            and (maximo is None or (_ano_int(r.get("ano")) or 0) <= maximo)
         ]
     if idioma:
         resultados = [r for r in resultados if not r.get("idioma") or r["idioma"] == idioma]
@@ -1093,7 +1104,8 @@ def destaques(dias=7, limite=25):
     vistos = {}
     for termo, normas in por_termo.items():
         for r in normas:
-            if not r.get("ano") or r.get("ano") < ano_min:
+            ano = _ano_int(r.get("ano"))
+            if not ano or ano < ano_min:
                 continue
             chave = (r.get("doi") or r.get("titulo", "").lower()[:80]) or r.get("id_fonte", "")
             if chave not in vistos:
