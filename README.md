@@ -2,7 +2,7 @@
 
 **Local and private research library.** Unified search across 16 academic sources, open-access PDF retrieval, LLM-generated structured summaries, an integrated reader, systematic review with numeric-evidence extraction, and export to BibTeX, JSON, Markdown and full ZIP backups.
 
-Current version: **1.24** · Runs entirely on your machine · SQLite + FastAPI + build-free web UI
+Current version: **1.25** · Runs entirely on your machine · SQLite + FastAPI + build-free web UI
 
 ---
 
@@ -90,7 +90,7 @@ Filters: keywords, publication type, year range, sources (multi-select), languag
 A single command installs dependencies, creates the virtual environment, registers the `quire` command and starts the server:
 
 ```bash
-git clone --branch v1.24 --depth 1 https://github.com/DarlanNoetzold/quire.git
+git clone --branch v1.25 --depth 1 https://github.com/DarlanNoetzold/quire.git
 cd quire && ./install.sh
 ```
 
@@ -101,7 +101,7 @@ Variables accepted by the installer:
 | Variable | Default | Effect |
 |---|---|---|
 | `QUIRE_DIR` | `~/quire` | Install directory (remote mode) |
-| `QUIRE_VERSION` | `v1.24` | Tag downloaded when no local code is present |
+| `QUIRE_VERSION` | `v1.25` | Tag downloaded when no local code is present |
 | `QUIRE_PORT` | `8000` | HTTP port |
 | `QUIRE_HOST` | `0.0.0.0` | Listen address |
 | `QUIRE_NO_START` | `0` | `1` installs without starting the server |
@@ -177,7 +177,7 @@ Settings live in `data/settings.json` and can be edited from the **Settings** sc
 | `sumario_idioma` | `English` | `English` or `Portuguese` |
 | `area_pesquisa` | default topics | Area used for monitoring and highlights |
 | `email_unpaywall` | `quire@example.com` | Email required by the Unpaywall API |
-| `user_agent` | `Quire/1.24 ...` | User-Agent for outbound requests |
+| `user_agent` | `Quire/1.25 ...` | User-Agent for outbound requests |
 
 For local summaries, Ollama must be running (`ollama serve`) with the model pulled (`ollama pull qwen2.5:3b`). The `GET /api/status-ferramentas` endpoint reports whether Ollama responds and whether the default model is available.
 
