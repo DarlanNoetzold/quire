@@ -96,5 +96,27 @@ class SearchFilterTests(unittest.TestCase):
         self.assertEqual([r["titulo"] for r in result], ["A", "B", "C"])
 
 
+class DoiNormalizationTests(unittest.TestCase):
+    def test_strips_common_doi_prefixes(self):
+        for entrada in (
+            "https://doi.org/10.1234/ABC",
+            "http://doi.org/10.1234/ABC",
+            "https://dx.doi.org/10.1234/ABC",
+            "http://dx.doi.org/10.1234/ABC",
+            "doi:10.1234/ABC",
+            "  10.1234/ABC  ",
+        ):
+            with self.subTest(entrada=entrada):
+                self.assertEqual(sources.normalizar_doi(entrada), "10.1234/ABC")
+
+    def test_removes_surrounding_slashes(self):
+        self.assertEqual(sources.normalizar_doi("https://doi.org/10.1234/ABC/"), "10.1234/ABC")
+
+    def test_handles_empty_values(self):
+        self.assertEqual(sources.normalizar_doi(""), "")
+        self.assertEqual(sources.normalizar_doi(None), "")
+        self.assertEqual(sources.normalizar_doi("   "), "")
+
+
 if __name__ == "__main__":
     unittest.main()

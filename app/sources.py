@@ -1,3 +1,4 @@
+import json
 import re
 import urllib.parse
 import urllib.request
@@ -35,9 +36,36 @@ TIPO_ORIGEM_MAPA = {
     "report": "relatorio",
 }
 
+TIPOS_GERAIS = (
+    "artigo_periodico",
+    "revisao",
+    "anais_congresso",
+    "capitulo_livro",
+    "livro",
+    "tese_dissertacao",
+    "relatorio",
+)
+
 
 def _ua():
     return {"User-Agent": load_settings().get("user_agent", "Quire/2.0")}
+
+
+def _get_json(url, params=None, timeout=15):
+    resposta = requests.get(url, params=params, headers=_ua(), timeout=timeout)
+    resposta.raise_for_status()
+    return resposta.json()
+
+
+_PREFIXOS_DOI = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:")
+
+
+def normalizar_doi(doi):
+    texto = str(doi or "").strip()
+    for prefixo in _PREFIXOS_DOI:
+        if texto.casefold().startswith(prefixo):
+            texto = texto[len(prefixo):].strip()
+    return texto.strip("/")
 
 
 def _reconstruir_abstract(inverted):
@@ -101,9 +129,7 @@ def buscar_openalex(query, tipo=None, ano_min=None, ano_max=None, limite=25):
     params = {"search": query, "per-page": limite, "mailto": load_settings().get("email_unpaywall", "")}
     if filters:
         params["filter"] = ",".join(filters)
-    r = requests.get(f"{OPENALEX}/works", params=params, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_openalex(w) for w in r.json().get("results", [])]
+    return [_normalizar_openalex(w) for w in _get_json(f"{OPENALEX}/works", params=params).get("results", [])]
 
 
 def _normalizar_arxiv(e):
@@ -154,7 +180,7 @@ def buscar_arxiv(query, limite=15):
 
 
 def obter_unpaywall(doi):
-    doi = doi.replace("https://doi.org/", "").replace("http://dx.doi.org/", "").strip("/")
+    doi = normalizar_doi(doi)
     if not doi:
         return {}
     url = f"{UNPAYWALL}/{urllib.parse.quote(doi)}"
@@ -176,7 +202,7 @@ def obter_unpaywall(doi):
 
 
 def obter_crossref(doi):
-    doi = doi.replace("https://doi.org/", "").strip("/")
+    doi = normalizar_doi(doi)
     if not doi:
         return {}
     try:
@@ -194,7 +220,7 @@ def obter_crossref(doi):
 
 
 def obter_openalex_doi(doi):
-    doi = doi.replace("https://doi.org/", "").strip("/")
+    doi = normalizar_doi(doi)
     if not doi:
         return {}
     try:
@@ -300,11 +326,10 @@ def _normalizar_pubmed(pa):
 
 
 def buscar_pubmed(query, limite=12):
-    esearch = requests.get(PUBMED_ESEARCH, params={
+    esearch = _get_json(PUBMED_ESEARCH, params={
         "db": "pubmed", "term": query, "retmax": limite, "retmode": "json", "sort": "relevance"
-    }, headers=_ua(), timeout=15)
-    esearch.raise_for_status()
-    ids = esearch.json().get("esearchresult", {}).get("idlist", [])
+    })
+    ids = esearch.get("esearchresult", {}).get("idlist", [])
     if not ids:
         return []
     efetch = requests.get(PUBMED_EFETCH, params={
@@ -347,9 +372,8 @@ def _normalizar_doaj(a):
 
 
 def buscar_doaj(query, limite=12):
-    r = requests.get(f"{DOAJ_API}/{urllib.parse.quote(query)}", params={"pageSize": limite, "page": 1}, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_doaj(a) for a in r.json().get("results", [])]
+    dados = _get_json(f"{DOAJ_API}/{urllib.parse.quote(query)}", params={"pageSize": limite, "page": 1})
+    return [_normalizar_doaj(a) for a in dados.get("results", [])]
 
 
 def _normalizar_europepmc(r):
@@ -381,11 +405,10 @@ def _normalizar_europepmc(r):
 
 
 def buscar_europepmc(query, limite=15):
-    r = requests.get(EUROPEPMC, params={
+    dados = _get_json(EUROPEPMC, params={
         "query": query, "format": "json", "resultType": "core", "pageSize": limite
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_europepmc(x) for x in r.json().get("resultList", {}).get("result", [])]
+    })
+    return [_normalizar_europepmc(x) for x in dados.get("resultList", {}).get("result", [])]
 
 
 def _limpar_jats(texto):
@@ -429,11 +452,10 @@ def _normalizar_crossref(m):
 
 
 def buscar_crossref(query, limite=12):
-    r = requests.get(CROSSREF, params={
+    dados = _get_json(CROSSREF, params={
         "query": query, "rows": limite, "select": "DOI,title,author,issued,abstract,container-title,type,link"
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_crossref(m) for m in r.json().get("message", {}).get("items", [])]
+    })
+    return [_normalizar_crossref(m) for m in dados.get("message", {}).get("items", [])]
 
 
 def _normalizar_dblp(info):
@@ -472,11 +494,10 @@ def _normalizar_dblp(info):
 
 
 def buscar_dblp(query, limite=8):
-    r = requests.get("https://dblp.org/search/publ/api", params={
+    dados = _get_json("https://dblp.org/search/publ/api", params={
         "q": query, "format": "json", "h": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    hits = r.json().get("result", {}).get("hits", {}).get("hit", []) or []
+    })
+    hits = dados.get("result", {}).get("hits", {}).get("hit", []) or []
     return [_normalizar_dblp(h.get("info", {})) for h in hits]
 
 
@@ -517,12 +538,11 @@ def _normalizar_hal(doc):
 
 
 def buscar_hal(query, limite=8):
-    r = requests.get("https://api.archives-ouvertes.fr/search/", params={
+    dados = _get_json("https://api.archives-ouvertes.fr/search/", params={
         "q": query, "fl": "title_s,abstract_s,doiId_s,authFullName_s,producedDateY_i,fileMain_s,uri_s,docType_s,halId_s,language_s,journalTitle_s",
         "wt": "json", "rows": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_hal(d) for d in r.json().get("response", {}).get("docs", [])]
+    })
+    return [_normalizar_hal(d) for d in dados.get("response", {}).get("docs", [])]
 
 
 def _normalizar_zenodo(rec):
@@ -561,12 +581,11 @@ def _normalizar_zenodo(rec):
 
 
 def buscar_zenodo(query, limite=8):
-    r = requests.get("https://zenodo.org/api/records", params={
+    dados = _get_json("https://zenodo.org/api/records", params={
         "q": query, "size": limite, "sort": "mostrelevance",
         "type": "publication",
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_zenodo(rec) for rec in r.json().get("hits", {}).get("hits", [])]
+    })
+    return [_normalizar_zenodo(rec) for rec in dados.get("hits", {}).get("hits", [])]
 
 
 def _extrair_openaire(res):
@@ -621,12 +640,11 @@ def _extrair_openaire(res):
 
 
 def buscar_openaire(query, limite=8):
-    r = requests.get("https://api.openaire.eu/search/publications", params={
+    dados = _get_json("https://api.openaire.eu/search/publications", params={
         "keywords": query, "format": "json", "size": limite,
-    }, headers=_ua(), timeout=8)
-    r.raise_for_status()
+    }, timeout=8)
     resultados = []
-    for res in (r.json().get("response", {}).get("results", {}).get("result", []) or []):
+    for res in (dados.get("response", {}).get("results", {}).get("result", []) or []):
         normal = _extrair_openaire(res)
         if normal:
             resultados.append(normal)
@@ -687,13 +705,12 @@ def _normalizar_plos(doc):
 
 
 def buscar_plos(query, limite=10):
-    r = requests.get(PLOS_API, params={
+    dados = _get_json(PLOS_API, params={
         "q": f'journal:PLoS* AND ("{query}")',
         "fl": "id,title,abstract,author,journal,article_type,publication_date",
         "wt": "json", "rows": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    return [_normalizar_plos(d) for d in r.json().get("response", {}).get("docs", [])]
+    })
+    return [_normalizar_plos(d) for d in dados.get("response", {}).get("docs", [])]
 
 
 def _normalizar_openreview(n):
@@ -729,12 +746,11 @@ def _normalizar_openreview(n):
 
 
 def buscar_openreview(query, limite=8):
-    r = requests.get(OPENREVIEW_API, params={
+    dados = _get_json(OPENREVIEW_API, params={
         "term": query, "content": "all", "limit": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
+    })
     norm = []
-    for n in r.json().get("notes", []) or []:
+    for n in dados.get("notes", []) or []:
         apoio = n.get("content") or {}
         titulo = ((apoio.get("title") or {}).get("value") if isinstance(apoio.get("title"), dict) else apoio.get("title")) or ""
         if not str(titulo).strip():
@@ -771,10 +787,9 @@ def _normalizar_osf(d):
 
 def _autores_osf(ident):
     try:
-        r = requests.get(f"{OSF_API}/preprints/{ident}/contributors/", params={"page[size]": 30, "embed": "users"}, headers=_ua(), timeout=8)
-        r.raise_for_status()
+        dados = _get_json(f"{OSF_API}/preprints/{ident}/contributors/", params={"page[size]": 30, "embed": "users"}, timeout=8)
         nomes = []
-        for e in r.json().get("data", []) or []:
+        for e in dados.get("data", []) or []:
             u = (e.get("embeds") or {}).get("users", {}).get("data", {}).get("attributes", {}) or {}
             nome = u.get("full_name") or ""
             if nome and u.get("bibliographic", True):
@@ -785,11 +800,10 @@ def _autores_osf(ident):
 
 
 def buscar_osf(query, limite=6):
-    r = requests.get(f"{OSF_API}/preprints/", params={
+    dados = _get_json(f"{OSF_API}/preprints/", params={
         "filter[title]": query, "page[size]": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
-    itens = r.json().get("data", []) or []
+    })
+    itens = dados.get("data", []) or []
     resultados = [_normalizar_osf(d) for d in itens]
     with ThreadPoolExecutor(max_workers=4) as pool:
         autores = {pool.submit(_autores_osf, d.get("id")): i for i, d in enumerate(itens)}
@@ -802,11 +816,9 @@ def buscar_osf(query, limite=6):
 
 
 def buscar_figshare(query, limite=8):
-    r = requests.get(f"{FIGSHARE_API}/articles", params={
+    bruto = _get_json(f"{FIGSHARE_API}/articles", params={
         "search_for": query, "page_size": limite,
-    }, headers=_ua(), timeout=18)
-    r.raise_for_status()
-    bruto = r.json()
+    }, timeout=18)
     itens = bruto.get("data", []) if isinstance(bruto, dict) else bruto
     mapa_tipo = {
         "journal contribution": "artigo_periodico",
@@ -850,16 +862,15 @@ def buscar_figshare(query, limite=8):
 
 
 def buscar_datacite(query, limite=8):
-    r = requests.get(DATACITE_API, params={
+    dados = _get_json(DATACITE_API, params={
         "query": query, "resource-type-id": "text", "page[size]": limite,
-    }, headers=_ua(), timeout=15)
-    r.raise_for_status()
+    })
     mapa_tipo = {
         "Report": "relatorio", "Thesis": "tese_dissertacao", "Dissertation": "tese_dissertacao",
         "Preprint": "preprint", "Book": "livro", "Dataset": "livro",
     }
     saida = []
-    for d in r.json().get("data", []) or []:
+    for d in dados.get("data", []) or []:
         a = d.get("attributes") or {}
         titulo = (a.get("titles") or [{}])[0].get("title") or ""
         if not titulo:
@@ -956,9 +967,16 @@ def buscar_tudo(query, tipo_origem=None, ano_min=None, ano_max=None, fontes=None
         except Exception:
             return []
 
+    def montar_tarefas(pares):
+        return [
+            (nome, lambda fn=fn, kw=kw: rodar_alvo(fn, **kw))
+            for fn, kw, nome in pares
+            if not fontes or nome in fontes
+        ]
+
     tarefas = []
-    if not tipo_origem or tipo_origem in ("artigo_periodico", "revisao", "anais_congresso", "capitulo_livro", "livro", "tese_dissertacao", "relatorio"):
-        pares_gerais = [
+    if not tipo_origem or tipo_origem in TIPOS_GERAIS:
+        tarefas += montar_tarefas([
             (buscar_openalex, {"tipo": tipo_o, "ano_min": ano_min, "ano_max": ano_max, "limite": 16}, "openalex"),
             (buscar_pubmed, {"limite": 6}, "pubmed"),
             (buscar_doaj, {"limite": 6}, "doaj"),
@@ -972,27 +990,19 @@ def buscar_tudo(query, tipo_origem=None, ano_min=None, ano_max=None, fontes=None
             (buscar_plos, {"limite": 8}, "plos"),
             (buscar_figshare, {"limite": 8}, "figshare"),
             (buscar_datacite, {"limite": 6}, "datacite"),
-        ]
-        for fn, kw, nome in pares_gerais:
-            if not fontes or nome in fontes:
-                tarefas.append((nome, lambda fn=fn, kw=kw: rodar_alvo(fn, **kw)))
+        ])
     if not tipo_origem or tipo_origem == "preprint":
-        pares_preprint = [
+        tarefas += montar_tarefas([
             (buscar_arxiv, {"limite": 8}, "arxiv"),
             (buscar_semanticscholar, {"limite": 6}, "semanticscholar"),
             (buscar_hal, {"limite": 6}, "hal"),
             (buscar_openaire, {"limite": 6}, "openaire"),
             (buscar_openreview, {"limite": 6}, "openreview"),
             (buscar_osf, {"limite": 6}, "osf"),
-        ]
-        for fn, kw, nome in pares_preprint:
-            if not fontes or nome in fontes:
-                tarefas.append((nome, lambda fn=fn, kw=kw: rodar_alvo(fn, **kw)))
+        ])
     resultados = []
-    vistos_tasks = {}
     with ThreadPoolExecutor(max_workers=14) as pool:
         futures = {pool.submit(f): nome for nome, f in tarefas}
-        vistos_tasks = futures
         for fut in as_completed(futures, timeout=22):
             try:
                 lote = fut.result()
@@ -1020,7 +1030,6 @@ def buscar_tudo(query, tipo_origem=None, ano_min=None, ano_max=None, fontes=None
             nomes = registro.get("autores") or []
             if isinstance(nomes, str):
                 try:
-                    import json
                     nomes = json.loads(nomes)
                 except (TypeError, ValueError):
                     nomes = [nomes]
@@ -1043,8 +1052,7 @@ def buscar_tudo(query, tipo_origem=None, ano_min=None, ano_max=None, fontes=None
     if deduplicar:
         vistos = {}
         for r in resultados:
-            doi = (r.get("doi") or "").casefold().strip()
-            doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi)
+            doi = normalizar_doi(r.get("doi")).casefold()
             titulo_normalizado = re.sub(r"\W+", " ", (r.get("titulo") or "").casefold()).strip()
             chave = doi or titulo_normalizado or r.get("id_fonte", "")
             if chave in vistos:
@@ -1073,12 +1081,10 @@ _termos_padrao = "post-quantum cryptography, quantum computing, cybersecurity, m
 def destaques(dias=7, limite=25):
     from datetime import date, timedelta
 
-    from .config import load_settings as _load
-
     desde = (date.today() - timedelta(days=int(dias))).isoformat()
     ano_min = int(desde[:4])
     termos = area_pesquisa_termos()[:6]
-    mailto = _load().get("email_unpaywall", "")
+    mailto = load_settings().get("email_unpaywall", "")
 
     def consultar(termo):
         try:
@@ -1088,9 +1094,8 @@ def destaques(dias=7, limite=25):
                 "mailto": mailto,
                 "filter": f"from_publication_date:{desde}",
             }
-            r = requests.get(f"{OPENALEX}/works", params=params, headers=_ua(), timeout=15)
-            r.raise_for_status()
-            return termo, [_normalizar_openalex(w) for w in r.json().get("results", [])]
+            dados = _get_json(f"{OPENALEX}/works", params=params)
+            return termo, [_normalizar_openalex(w) for w in dados.get("results", [])]
         except Exception:
             return termo, []
 
@@ -1161,7 +1166,7 @@ def metricas(doi="", titulo=""):
                 "encontrado": True,
                 "forma": forma,
                 "titulo": w.get("title"),
-                "doi": (w.get("doi") or "").replace("https://doi.org/", ""),
+                "doi": normalizar_doi(w.get("doi")),
                 "citacoes": int(w.get("cited_by_count") or 0),
                 "referencias": int(w.get("referenced_works_count") or 0),
                 "por_ano": por_ano,
