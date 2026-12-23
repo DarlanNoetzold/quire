@@ -78,6 +78,10 @@ def _reconstruir_abstract(inverted):
     return " ".join(posicoes[i] for i in sorted(posicoes))
 
 
+def _sem_html(texto):
+    return re.sub(r"<[^>]+>", "", texto or "")
+
+
 def _normalizar_openalex(w):
     aut = []
     for a in w.get("authorships", []):
@@ -201,6 +205,14 @@ def obter_unpaywall(doi):
         return {}
 
 
+def _links_pdf_crossref(links):
+    return [
+        l.get("URL")
+        for l in links or []
+        if l.get("content-type") in ("application/pdf", "text/plain") or "pdf" in (l.get("URL") or "").lower()
+    ]
+
+
 def obter_crossref(doi):
     doi = normalizar_doi(doi)
     if not doi:
@@ -210,11 +222,7 @@ def obter_crossref(doi):
         if r.status_code != 200:
             return {}
         data = r.json().get("message", {})
-        links = []
-        for l in data.get("link", []) or []:
-            if l.get("content-type") in ("application/pdf", "text/plain") or "pdf" in (l.get("URL") or "").lower():
-                links.append(l.get("URL"))
-        return {"links": links[:5]}
+        return {"links": _links_pdf_crossref(data.get("link"))[:5]}
     except Exception:
         return {}
 
@@ -311,7 +319,7 @@ def _normalizar_pubmed(pa):
         "doi": doi,
         "titulo": titulo or "Untitled",
         "autores": autores,
-        "ano": int(ano) if str(ano).isdigit() else None,
+        "ano": _ano_int(ano),
         "tipo": "article",
         "tipo_origem": "artigo_periodico",
         "resumo": abstract,
@@ -357,7 +365,7 @@ def _normalizar_doaj(a):
         "doi": doi,
         "titulo": b.get("title") or "Untitled",
         "autores": autores,
-        "ano": int(b.get("year")) if str(b.get("year") or "").isdigit() else None,
+        "ano": _ano_int(b.get("year")),
         "tipo": "article",
         "tipo_origem": "artigo_periodico",
         "resumo": b.get("abstract") or "",
@@ -390,7 +398,7 @@ def _normalizar_europepmc(r):
         "doi": r.get("doi") or "",
         "titulo": r.get("title") or "Untitled",
         "autores": [a.strip() for a in (r.get("authorString") or "").split(", ") if a.strip()][:15],
-        "ano": int(ano) if ano.isdigit() else None,
+        "ano": _ano_int(ano),
         "tipo": "preprint" if eh_preprint else "article",
         "tipo_origem": "preprint" if eh_preprint else "artigo_periodico",
         "resumo": r.get("abstractText") or "",
@@ -411,10 +419,6 @@ def buscar_europepmc(query, limite=15):
     return [_normalizar_europepmc(x) for x in dados.get("resultList", {}).get("result", [])]
 
 
-def _limpar_jats(texto):
-    return re.sub(r"<[^>]+>", "", texto or "")
-
-
 def _normalizar_crossref(m):
     tipo = m.get("type", "journal-article")
     cr_tipo = {
@@ -427,10 +431,7 @@ def _normalizar_crossref(m):
         ano = m["issued"]["date-parts"][0][0]
     titulo = (m.get("title") or [""])[0]
     container = (m.get("container-title") or [""])[0] or ""
-    links = []
-    for l in m.get("link", []) or []:
-        if l.get("content-type") in ("application/pdf", "text/plain") or "pdf" in (l.get("URL") or "").lower():
-            links.append(l.get("URL"))
+    links = _links_pdf_crossref(m.get("link"))
     return {
         "id_fonte": f"crossref:{m.get('DOI')}",
         "fonte": "crossref",
@@ -440,7 +441,7 @@ def _normalizar_crossref(m):
         "ano": ano,
         "tipo": cr_tipo.get(tipo, "article"),
         "tipo_origem": TIPO_ORIGEM_MAPA.get(cr_tipo.get(tipo, "article"), "artigo_periodico"),
-        "resumo": _limpar_jats(m.get("abstract", "")) or "",
+        "resumo": _sem_html(m.get("abstract")) or "",
         "classificacao": container,
         "url_pdf": links[0] if links else "",
         "urls_alternativas": links[:5],
@@ -479,7 +480,7 @@ def _normalizar_dblp(info):
         "doi": ("https://doi.org/" + info["doi"]) if info.get("doi") else "",
         "titulo": info.get("title") or "Untitled",
         "autores": autores,
-        "ano": int(info["year"]) if str(info.get("year") or "").isdigit() else None,
+        "ano": _ano_int(info.get("year")),
         "tipo": "article" if tipo_origem == "artigo_periodico" else tipo_origem,
         "tipo_origem": tipo_origem,
         "resumo": "",
@@ -566,10 +567,10 @@ def _normalizar_zenodo(rec):
         "doi": md.get("doi") or "",
         "titulo": md.get("title") or "Untitled",
         "autores": criadores[:15],
-        "ano": int(data[:4]) if str(data)[:4].isdigit() else None,
+        "ano": _ano_int(data),
         "tipo": "article",
         "tipo_origem": "artigo_periodico" if md.get("resource_type", {}).get("type") == "publication" else "capitulo_livro",
-        "resumo": re.sub(r"<[^>]+>", "", md.get("description") or "")[:2000],
+        "resumo": _sem_html(md.get("description"))[:2000],
         "classificacao": ", ".join(md.get("subjects", [])[:3]),
         "url_pdf": url_pdf,
         "urls_alternativas": [url_pdf] if url_pdf else [],
@@ -625,7 +626,7 @@ def _extrair_openaire(res):
         "doi": ("https://doi.org/" + doi) if doi else "",
         "titulo": titulo.strip() or "Untitled",
         "autores": criadores[:15],
-        "ano": int(ano) if str(ano).isdigit() else None,
+        "ano": _ano_int(ano),
         "tipo": "preprint" if eh_preprint else "article",
         "tipo_origem": tipo_origem,
         "resumo": "",
@@ -690,7 +691,7 @@ def _normalizar_plos(doc):
         "doi": ("https://doi.org/" + doi) if doi else "",
         "titulo": titulo or "Untitled",
         "autores": autores,
-        "ano": int(data[:4]) if str(data)[:4].isdigit() else None,
+        "ano": _ano_int(data),
         "tipo": tipo,
         "tipo_origem": "revisao" if tipo == "revisao" else "artigo_periodico",
         "resumo": _texto_plos(doc.get("abstract") or "").strip(),
@@ -713,11 +714,15 @@ def buscar_plos(query, limite=10):
     return [_normalizar_plos(d) for d in dados.get("response", {}).get("docs", [])]
 
 
+def _valor_openreview(apoio, chave):
+    valor = apoio.get(chave, {}) or {}
+    return valor.get("value") if isinstance(valor, dict) else valor
+
+
 def _normalizar_openreview(n):
     apoio = n.get("content") or {}
     def val(ch):
-        v = apoio.get(ch, {}) or {}
-        return v.get("value") if isinstance(v, dict) else v
+        return _valor_openreview(apoio, ch)
     titulo = val("title") or "Untitled"
     autores = [a for a in (val("authors") or []) if a][:15]
     html = val("html") or ""
@@ -752,7 +757,7 @@ def buscar_openreview(query, limite=8):
     norm = []
     for n in dados.get("notes", []) or []:
         apoio = n.get("content") or {}
-        titulo = ((apoio.get("title") or {}).get("value") if isinstance(apoio.get("title"), dict) else apoio.get("title")) or ""
+        titulo = _valor_openreview(apoio, "title") or ""
         if not str(titulo).strip():
             continue
         norm.append(_normalizar_openreview(n))
@@ -771,10 +776,10 @@ def _normalizar_osf(d):
         "doi": doi or "",
         "titulo": (at.get("title") or "Untitled").strip(),
         "autores": [],
-        "ano": int(data[:4]) if str(data)[:4].isdigit() else None,
+        "ano": _ano_int(data),
         "tipo": "preprint",
         "tipo_origem": "preprint",
-        "resumo": re.sub(r"<[^>]+>", "", at.get("description") or "")[:2000],
+        "resumo": _sem_html(at.get("description"))[:2000],
         "classificacao": "",
         "url_pdf": f"https://osf.io/download/{ident}/" if ident else "",
         "urls_alternativas": [],
