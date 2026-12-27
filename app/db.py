@@ -160,6 +160,20 @@ def get_categoria(cat_id):
     return dict(row) if row else None
 
 
+def atualizar_categoria(cat_id, campos):
+    """Atualiza nome/cor de uma categoria e devolve o registro atualizado."""
+    permitidos = {k: v for k, v in (campos or {}).items() if k in ("nome", "cor")}
+    if permitidos:
+        conn = _conn()
+        try:
+            sets = ", ".join(f"{k} = ?" for k in permitidos)
+            conn.execute(f"UPDATE categorias SET {sets} WHERE id = ?", list(permitidos.values()) + [cat_id])
+            conn.commit()
+        finally:
+            conn.close()
+    return get_categoria(cat_id)
+
+
 def delete_categoria(cat_id):
     conn = _conn()
     conn.execute("UPDATE artigos SET categoria_id = NULL WHERE categoria_id = ?", (cat_id,))

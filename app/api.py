@@ -22,7 +22,7 @@ class NoCacheStaticFiles(StaticFiles):
         resposta.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return resposta
 
-from . import db, downloader, export, jobs, review, sources, summarizer
+from . import db, downloader, export, jobs, review, sources, summarizer, uploads
 from .config import BASE_DIR, DATA_DIR, PDF_DIR, ensure_dirs
 
 app = FastAPI(title="Quire", version="1.25.0")
@@ -38,12 +38,6 @@ def _startup():
 @app.get("/api/health")
 def health():
     return {"ok": True}
-
-
-@app.on_event("startup")
-def _startup():
-    ensure_dirs()
-    db.init_db()
 
 
 @app.get("/api/busca")
@@ -187,12 +181,7 @@ def excluir_artigos_em_lote(dados: dict):
         raise HTTPException(400, "ids must be a non-empty list of positive integers (maximum 5000)")
     artigos = db.excluir_artigos(ids)
     for artigo in artigos:
-        caminho = artigo.get("caminho_pdf")
-        if caminho and os.path.isfile(caminho):
-            try:
-                os.remove(caminho)
-            except OSError:
-                pass
+        uploads.remover_arquivo(artigo.get("caminho_pdf"))
     return {"ok": True, "deleted": len(artigos)}
 
 
@@ -201,12 +190,8 @@ def excluir_artigo(artigo_id: int):
     artigo = db.get_artigo(artigo_id)
     if not artigo:
         raise HTTPException(404, "Article not found")
-    if artigo.get("caminho_pdf") and os.path.isfile(artigo["caminho_pdf"]):
-        try:
-            os.remove(artigo["caminho_pdf"])
-        except OSError:
-            pass
-    db.delete_artigo(artigo_id)
+    uploads.remover_arquivo(artigo.get("caminho_pdf"))
+    db.excluir_artigo(artigo_id)
     return {"ok": True}
 
 
@@ -247,16 +232,8 @@ def abrir_pdf(artigo_id: int):
 @app.post("/api/importar")
 def importar(arquivo: UploadFile = File(...), titulo: str = Form(""), autores: str = Form(""), ano: str = Form(""), classificacao: str = Form(""), categoria: str = Form("")):
     nome = arquivo.filename or "importado.pdf"
-    if not nome.lower().endswith(".pdf"):
-        raise HTTPException(400, "The file must be a PDF")
     artigo_id = uuid.uuid4().int % 10**9
-    destino = os.path.join(PDF_DIR, f"{artigo_id}_{os.path.basename(nome).replace(' ', '_')}")
-    with open(destino, "wb") as f:
-        shutil.copyfileobj(arquivo.file, f)
-    with open(destino, "rb") as f:
-        if f.read(5) != b"%PDF-":
-            os.remove(destino)
-            raise HTTPException(400, "Invalid file: does not look like a PDF")
+    destino = uploads.salvar_pdf_upload(arquivo, prefixo=artigo_id)
     from pypdf import PdfReader
 
     leitor = PdfReader(destino)
@@ -490,16 +467,7 @@ def anexar_pdf(artigo_id: int, arquivo: UploadFile = File(...)):
     artigo = db.get_artigo(artigo_id)
     if not artigo:
         raise HTTPException(404, "Article not found")
-    nome = arquivo.filename or "artigo.pdf"
-    if not nome.lower().endswith(".pdf"):
-        raise HTTPException(400, "The file must be a PDF")
-    destino = os.path.join(PDF_DIR, f"{artigo_id}_{os.path.basename(nome).replace(' ', '_')}")
-    with open(destino, "wb") as f:
-        shutil.copyfileobj(arquivo.file, f)
-    with open(destino, "rb") as f:
-        if f.read(5) != b"%PDF-":
-            os.remove(destino)
-            raise HTTPException(400, "Invalid file: does not look like a PDF")
+    destino = uploads.salvar_pdf_upload(arquivo, prefixo=artigo_id)
     db.update_artigo(artigo_id, {
         "caminho_pdf": destino,
         "pdf_status": "baixado",
@@ -516,12 +484,7 @@ def remover_pdf(artigo_id: int):
     artigo = db.get_artigo(artigo_id)
     if not artigo:
         raise HTTPException(404, "Article not found")
-    caminho = artigo.get("caminho_pdf")
-    if caminho and os.path.exists(caminho):
-        try:
-            os.remove(caminho)
-        except OSError:
-            pass
+    uploads.remover_arquivo(artigo.get("caminho_pdf"))
     db.update_artigo(artigo_id, {
         "caminho_pdf": None,
         "pdf_status": "nao_baixado",
@@ -737,8 +700,6 @@ def markdown_artigo(artigo_id: int):
 
 @app.patch("/api/categorias/{cat_id}")
 def renomear_categoria(cat_id: int, dados: dict):
-    from . import db as _db
-
     nome = dados.get("nome")
     cor = dados.get("cor")
     atualizado = {}
@@ -748,12 +709,7 @@ def renomear_categoria(cat_id: int, dados: dict):
         atualizado["cor"] = str(cor)[:9]
     if not atualizado:
         raise HTTPException(400, "Nothing to update")
-    conn = _db._conn()
-    sets = ", ".join(f"{k} = ?" for k in atualizado)
-    conn.execute(f"UPDATE categorias SET {sets} WHERE id = ?", list(atualizado.values()) + [cat_id])
-    conn.commit()
-    conn.close()
-    return _db.get_categoria(cat_id)
+    return db.atualizar_categoria(cat_id, atualizado)
 
 
 @app.get("/api/export")
@@ -872,8 +828,6 @@ def status_ferramentas():
     ollama_ok = summary_ok = False
     modelos = []
     try:
-        import requests
-
         r = requests.get(f"{settings['ollama_base_url']}/api/tags", timeout=5)
         ollama_ok = r.status_code == 200
         if ollama_ok:
