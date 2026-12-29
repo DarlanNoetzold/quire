@@ -35,6 +35,35 @@ def _startup():
     db.init_db()
 
 
+def _artigo_ou_404(artigo_id):
+    artigo = db.get_artigo(artigo_id)
+    if not artigo:
+        raise HTTPException(404, "Article not found")
+    return artigo
+
+
+def _revisao_ou_404(revisao_id):
+    revisao = db.get_revisao(revisao_id)
+    if not revisao:
+        raise HTTPException(404, "Review not found")
+    return revisao
+
+
+def _resumo_llm_json(valor):
+    try:
+        return json.loads(valor or "{}")
+    except (TypeError, ValueError):
+        return {}
+
+
+def _anexo(conteudo, media_type, nome):
+    return Response(
+        content=conteudo,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+    )
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True}
@@ -124,17 +153,12 @@ def listar_artigos(categoria_id: str = "", tipo_origem: str = "", pdf_status: st
 
 @app.get("/api/artigos/{artigo_id}")
 def detalhe_artigo(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
-    return artigo
+    return _artigo_ou_404(artigo_id)
 
 
 @app.patch("/api/artigos/{artigo_id}")
 def atualizar_artigo(artigo_id: int, dados: dict):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    _artigo_ou_404(artigo_id)
     campos = {}
     for chave in ("categoria_id", "classificacao", "tipo_origem", "notas", "titulo", "tipo", "read_status", "idioma"):
         if chave in dados and dados[chave] is not None:
@@ -187,9 +211,7 @@ def excluir_artigos_em_lote(dados: dict):
 
 @app.delete("/api/artigos/{artigo_id}")
 def excluir_artigo(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    artigo = _artigo_ou_404(artigo_id)
     uploads.remover_arquivo(artigo.get("caminho_pdf"))
     db.excluir_artigo(artigo_id)
     return {"ok": True}
@@ -197,9 +219,7 @@ def excluir_artigo(artigo_id: int):
 
 @app.post("/api/artigos/{artigo_id}/download")
 def baixar_pdf(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    _artigo_ou_404(artigo_id)
     iniciado = jobs.iniciar_download(artigo_id)
     if not iniciado:
         raise HTTPException(409, "A task is already running for this article")
@@ -208,9 +228,7 @@ def baixar_pdf(artigo_id: int):
 
 @app.post("/api/artigos/{artigo_id}/resumir")
 def resumir(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    _artigo_ou_404(artigo_id)
     iniciado = jobs.iniciar_resumo(artigo_id)
     if not iniciado:
         raise HTTPException(409, "A task is already running for this article")
@@ -219,8 +237,8 @@ def resumir(artigo_id: int):
 
 @app.get("/api/artigos/{artigo_id}/pdf")
 def abrir_pdf(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo or not artigo.get("caminho_pdf") or not os.path.exists(artigo["caminho_pdf"]):
+    artigo = _artigo_ou_404(artigo_id)
+    if not artigo.get("caminho_pdf") or not os.path.exists(artigo["caminho_pdf"]):
         raise HTTPException(404, "PDF not available")
     return FileResponse(
         artigo["caminho_pdf"], media_type="application/pdf",
@@ -464,9 +482,7 @@ def _extrair_doi_pdf(leitor):
 
 @app.post("/api/artigos/{artigo_id}/pdf")
 def anexar_pdf(artigo_id: int, arquivo: UploadFile = File(...)):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    _artigo_ou_404(artigo_id)
     destino = uploads.salvar_pdf_upload(arquivo, prefixo=artigo_id)
     db.update_artigo(artigo_id, {
         "caminho_pdf": destino,
@@ -481,9 +497,7 @@ def anexar_pdf(artigo_id: int, arquivo: UploadFile = File(...)):
 
 @app.delete("/api/artigos/{artigo_id}/pdf")
 def remover_pdf(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    artigo = _artigo_ou_404(artigo_id)
     uploads.remover_arquivo(artigo.get("caminho_pdf"))
     db.update_artigo(artigo_id, {
         "caminho_pdf": None,
@@ -505,17 +519,13 @@ def destaques(dias: int = 7):
 
 @app.get("/api/artigos/{artigo_id}/metricas")
 def metricas_artigo(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    artigo = _artigo_ou_404(artigo_id)
     return sources.metricas(doi=artigo.get("doi") or "", titulo=artigo.get("titulo") or "")
 
 
 @app.get("/api/artigos/{artigo_id}/reader")
 def info_leitura(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
+    artigo = _artigo_ou_404(artigo_id)
     if not artigo.get("caminho_pdf") or not os.path.exists(artigo["caminho_pdf"]):
         raise HTTPException(404, "PDF not available")
     total = db.contar_paginas(artigo["caminho_pdf"])
@@ -562,25 +572,17 @@ def artigos_disponiveis_revisao(revisao_id: int | None = None):
         selecionados = {a["artigo_id"] for a in db.listar_selecoes_revisao(revisao_id)}
         artigos = [a for a in artigos if a["id"] not in selecionados]
     for artigo in artigos:
-        try:
-            artigo["resumo_llm"] = json.loads(artigo.get("resumo_llm") or "{}")
-        except (TypeError, ValueError):
-            artigo["resumo_llm"] = {}
+        artigo["resumo_llm"] = _resumo_llm_json(artigo.get("resumo_llm"))
     return artigos
 
 
 @app.get("/api/revisoes/{revisao_id}")
 def detalhe_revisao(revisao_id: int):
-    revisao = db.get_revisao(revisao_id)
-    if not revisao:
-        raise HTTPException(404, "Review not found")
+    revisao = _revisao_ou_404(revisao_id)
     artigos = db.listar_selecoes_revisao(revisao_id)
     for artigo in artigos:
         artigo_completo = db.get_artigo(artigo["artigo_id"]) or {}
-        try:
-            artigo["resumo_llm"] = json.loads(artigo_completo.get("resumo_llm") or "{}")
-        except (TypeError, ValueError, AttributeError):
-            artigo["resumo_llm"] = {}
+        artigo["resumo_llm"] = _resumo_llm_json(artigo_completo.get("resumo_llm"))
     return {
         "revisao": revisao,
         "artigos": artigos,
@@ -618,14 +620,10 @@ def remover_artigo_revisao(revisao_id: int, artigo_id: int):
 
 @app.post("/api/revisoes/{revisao_id}/extracoes/detectar")
 def detectar_extracoes_revisao(revisao_id: int):
-    if not db.get_revisao(revisao_id):
-        raise HTTPException(404, "Review not found")
+    _revisao_ou_404(revisao_id)
     extracoes = []
     for artigo in db.listar_artigos_revisao(revisao_id, decisao="included"):
-        try:
-            resumo = json.loads(artigo.get("resumo_llm") or "{}")
-        except (TypeError, ValueError):
-            resumo = {}
+        resumo = _resumo_llm_json(artigo.get("resumo_llm"))
         for item in review.extract_numeric_evidence(resumo):
             item["artigo_id"] = artigo["id"]
             extracoes.append(item)
@@ -635,8 +633,7 @@ def detectar_extracoes_revisao(revisao_id: int):
 
 @app.put("/api/revisoes/{revisao_id}/extracoes")
 def salvar_extracoes_revisao(revisao_id: int, dados: dict):
-    if not db.get_revisao(revisao_id):
-        raise HTTPException(404, "Review not found")
+    _revisao_ou_404(revisao_id)
     extracoes = dados.get("extracoes", [])
     if not isinstance(extracoes, list) or len(extracoes) > 5000:
         raise HTTPException(400, "Invalid extraction list")
@@ -649,22 +646,16 @@ def salvar_extracoes_revisao(revisao_id: int, dados: dict):
 
 @app.get("/api/revisoes/{revisao_id}/grafico")
 def grafico_revisao(revisao_id: int):
-    if not db.get_revisao(revisao_id):
-        raise HTTPException(404, "Review not found")
+    _revisao_ou_404(revisao_id)
     return review.extraction_chart_data(revisao_id)
 
 
 @app.get("/api/revisoes/{revisao_id}/csv")
 def csv_revisao(revisao_id: int):
-    if not db.get_revisao(revisao_id):
-        raise HTTPException(404, "Review not found")
+    _revisao_ou_404(revisao_id)
     output = io.StringIO()
     review.write_csv(output, db.listar_extracoes_revisao(revisao_id))
-    return Response(
-        content="\\ufeff" + output.getvalue(),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{review.csv_filename(revisao_id)}"'},
-    )
+    return _anexo("\\ufeff" + output.getvalue(), "text/csv; charset=utf-8", review.csv_filename(revisao_id))
 
 
 @app.get("/api/tags")
@@ -688,14 +679,8 @@ def resumir_todos():
 
 @app.get("/api/artigos/{artigo_id}/markdown")
 def markdown_artigo(artigo_id: int):
-    artigo = db.get_artigo(artigo_id)
-    if not artigo:
-        raise HTTPException(404, "Article not found")
-    return Response(
-        content=export.artigo_markdown(artigo),
-        media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="quire-{artigo_id}.md"'},
-    )
+    artigo = _artigo_ou_404(artigo_id)
+    return _anexo(export.artigo_markdown(artigo), "text/markdown; charset=utf-8", f"quire-{artigo_id}.md")
 
 
 @app.patch("/api/categorias/{cat_id}")
